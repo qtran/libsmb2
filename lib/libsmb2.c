@@ -17,6 +17,8 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
+/* Modified 2026-12-22: optional unsigned SMB 3.1.1 TREE_CONNECT for guest and
+   anonymous sessions (smb2_set_allow_unsigned_guest). */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -194,6 +196,7 @@ smb2_close_context(struct smb2_context *smb2)
                 smb2->session_key = NULL;
         }
         smb2->session_key_size = 0;
+        smb2->is_guest_session = 0;
 }
 
 static int
@@ -702,6 +705,9 @@ session_setup_cb(struct smb2_context *smb2, int status,
                 return;
         }
 
+        /* only set below, once the reply passed the checks */
+        smb2->is_guest_session = 0;
+
         if (rep->session_flags & SMB2_SESSION_FLAG_IS_ENCRYPT_DATA) {
                 smb2->seal = 1;
                 smb2->sign = 0;
@@ -779,6 +785,10 @@ session_setup_cb(struct smb2_context *smb2, int status,
                         }
                 }
         }
+
+        smb2->is_guest_session = !!(rep->session_flags &
+                                    (SMB2_SESSION_FLAG_IS_GUEST |
+                                     SMB2_SESSION_FLAG_IS_NULL));
 
         memset(&req, 0, sizeof(struct smb2_tree_connect_request));
         req.flags       = 0;

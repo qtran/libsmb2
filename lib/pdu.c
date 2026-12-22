@@ -15,6 +15,8 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
+/* Modified 2026-12-22: optional unsigned SMB 3.1.1 TREE_CONNECT for guest and
+   anonymous sessions (smb2_set_allow_unsigned_guest). */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -676,8 +678,12 @@ smb2_queue_pdu(struct smb2_context *smb2, struct smb2_pdu *pdu)
                         /* TODO - care about check reply failures? */
                 }
                 smb2_encode_header(smb2, &p->out.iov[0], &p->header);
+                /* MS-SMB2 3.2.4.2.4: guest and anonymous sessions are exempt from
+                 * the signed 3.1.1 TREE_CONNECT.
+                 */
                 if (smb2->sign ||
-                    (p->header.command == SMB2_TREE_CONNECT && smb2->dialect == SMB2_VERSION_0311 && !smb2->seal)) {
+                    (p->header.command == SMB2_TREE_CONNECT && smb2->dialect == SMB2_VERSION_0311 && !smb2->seal &&
+                     !(smb2->allow_unsigned_guest && smb2->is_guest_session))) {
                         if (smb2_pdu_add_signature(smb2, p) < 0) {
                                 smb2_set_error(smb2, "Failure to add "
                                                "signature. %s",

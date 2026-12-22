@@ -107,6 +107,7 @@ smb2_set_error
 smb2_set_tree_id_for_pdu
 smb2_set_workstation
 smb2_set_opaque
+smb2_set_allow_unsigned_guest
 smb2_set_seal
 smb2_set_sign
 smb2_set_timeout

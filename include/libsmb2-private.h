@@ -15,6 +15,8 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
+/* Modified 2026-12-22: optional unsigned SMB 3.1.1 TREE_CONNECT for guest and
+   anonymous sessions (smb2_set_allow_unsigned_guest). */
 
 #ifndef _LIBSMB2_PRIVATE_H_
 #define _LIBSMB2_PRIVATE_H_
@@ -180,6 +182,10 @@ struct smb2_context {
 
         uint8_t seal:1;
         uint8_t sign:1;
+        /* set by the application, see smb2_set_allow_unsigned_guest() */
+        uint8_t allow_unsigned_guest:1;
+        /* the server flagged the current session IS_GUEST or IS_NULL */
+        uint8_t is_guest_session:1;
         uint8_t signing_key[SMB2_KEY_SIZE];
         uint8_t serverin_key[SMB2_KEY_SIZE];
         uint8_t serverout_key[SMB2_KEY_SIZE];

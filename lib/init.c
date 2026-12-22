@@ -17,6 +17,8 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
+/* Modified 2026-12-22: optional unsigned SMB 3.1.1 TREE_CONNECT for guest and
+   anonymous sessions (smb2_set_allow_unsigned_guest). */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -712,6 +714,11 @@ void smb2_set_seal(struct smb2_context *smb2, int val)
 void smb2_set_sign(struct smb2_context *smb2, int val)
 {
         smb2->sign = val;
+}
+
+void smb2_set_allow_unsigned_guest(struct smb2_context *smb2, int val)
+{
+        smb2->allow_unsigned_guest = !!val;
 }
 
 void smb2_set_authentication(struct smb2_context *smb2, int val)

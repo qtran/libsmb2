@@ -15,6 +15,8 @@
    You should have received a copy of the GNU Lesser General Public License
    along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
+/* Modified 2026-12-22: optional unsigned SMB 3.1.1 TREE_CONNECT for guest and
+   anonymous sessions (smb2_set_allow_unsigned_guest). */
 
 #ifndef _LIBSMB2_H_
 #define _LIBSMB2_H_
@@ -357,6 +359,23 @@ void smb2_set_seal(struct smb2_context *smb2, int val);
  * !0 : require signing.
  */
 void smb2_set_sign(struct smb2_context *smb2, int val);
+
+/*
+ * SMB 3.1.1 requires a signed TREE_CONNECT even when signing is not required
+ * otherwise. Set whether this additional signature of an unencrypted 3.1.1
+ * TREE_CONNECT is omitted in a session that the server established as guest or
+ * anonymous (MS-SMB2 3.2.4.2.4). Such a session has no key that both sides
+ * share, so a server may reject the signature.
+ * Nothing else changes: when signing is required, by the server or by
+ * smb2_set_sign(), every request is still signed, and with encryption
+ * (smb2_set_seal() or required by the server) requests are encrypted instead.
+ * A guest session is not protected against tampering: only set this when a
+ * guest login is intended, never together with real credentials.
+ * Set it before connecting.
+ * 0  : always sign the 3.1.1 TREE_CONNECT. This is the default.
+ * !0 : do not add that signature in guest and anonymous sessions.
+ */
+void smb2_set_allow_unsigned_guest(struct smb2_context *smb2, int val);
 
 enum smb2_sec {
         SMB2_SEC_UNDEFINED = 0,
