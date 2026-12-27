@@ -1,3 +1,5 @@
+# Modified 2026-12-28: added smb2-destroy-context-test.
+
 AM_CPPFLAGS = -I${srcdir}/../include -I${srcdir}/../include/smb2 \
 	"-D_U_=__attribute__((unused))" \
 	"-D_R_(A,B)=__attribute__((format(printf,A,B)))"
@@ -5,7 +7,7 @@ AM_CFLAGS = $(WARN_CFLAGS)
 LDADD = ../lib/libsmb2.la
 
 noinst_PROGRAMS = prog_ls prog_mkdir prog_rmdir prog_cat \
-	smb2-dcerpc-coder-test
+	smb2-dcerpc-coder-test smb2-destroy-context-test
 
 EXTRA_PROGRAMS = ld_sockerr
 CLEANFILES = ld_sockerr.o ld_sockerr.so

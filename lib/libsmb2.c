@@ -18,7 +18,9 @@
    along with this program; if not, see <http://www.gnu.org/licenses/>.
 */
 /* Modified 2026-12-22: optional unsigned SMB 3.1.1 TREE_CONNECT for guest and
-   anonymous sessions (smb2_set_allow_unsigned_guest). */
+   anonymous sessions (smb2_set_allow_unsigned_guest).
+   Modified 2026-12-28: callbacks read a reply only after checking the status
+   (fstat, change notify, read and write). */
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
@@ -1422,7 +1424,14 @@ read_cb(struct smb2_context *smb2, int status,
         struct read_data *rd = private_data;
         struct smb2_read_reply *rep = command_data;
 
-        if (status && status != SMB2_STATUS_END_OF_FILE) {
+        /* STATUS_END_OF_FILE comes with an error reply, which has no length */
+        if (status == SMB2_STATUS_END_OF_FILE) {
+                rd->cb(smb2, 0, &rd->read_cb_data, rd->cb_data);
+                free(rd);
+                return;
+        }
+
+        if (status != SMB2_STATUS_SUCCESS) {
                 smb2_set_nterror(smb2, status, "Read/Write failed with (0x%08x) %s",
                                status, nterror_to_str(status));
                 rd->cb(smb2, -nterror_to_errno(status), &rd->read_cb_data, rd->cb_data);
@@ -1430,9 +1439,7 @@ read_cb(struct smb2_context *smb2, int status,
                 return;
         }
 
-        if (status == SMB2_STATUS_SUCCESS) {
-                rd->read_cb_data.fh->offset = rd->read_cb_data.offset + rep->data_length;
-        }
+        rd->read_cb_data.fh->offset = rd->read_cb_data.offset + rep->data_length;
 
         rd->cb(smb2, rep->data_length, &rd->read_cb_data, rd->cb_data);
         free(rd);
@@ -1541,17 +1548,21 @@ write_cb(struct smb2_context *smb2, int status,
         struct write_data *wd = private_data;
         struct smb2_write_reply *rep = command_data;
 
-        if (status && status != SMB2_STATUS_END_OF_FILE) {
+        if (status != SMB2_STATUS_SUCCESS) {
+                int err = nterror_to_errno(status);
+
+                /* STATUS_END_OF_FILE has no errno and is no success of a write */
+                if (err == 0) {
+                        err = EIO;
+                }
                 smb2_set_nterror(smb2, status, "Read/Write failed with (0x%08x) %s",
                                status, nterror_to_str(status));
-                wd->cb(smb2, -nterror_to_errno(status), &wd->write_cb_data, wd->cb_data);
+                wd->cb(smb2, -err, &wd->write_cb_data, wd->cb_data);
                 free(wd);
                 return;
         }
 
-        if (status == SMB2_STATUS_SUCCESS) {
-                wd->write_cb_data.fh->offset = wd->write_cb_data.offset + rep->count;
-        }
+        wd->write_cb_data.fh->offset = wd->write_cb_data.offset + rep->count;
 
         wd->cb(smb2, rep->count, &wd->write_cb_data, wd->cb_data);
         free(wd);
@@ -1875,15 +1886,20 @@ fstat_cb_1(struct smb2_context *smb2, int status,
 {
         struct stat_cb_data *stat_data = private_data;
         struct smb2_query_info_reply *rep = command_data;
-        struct smb2_file_all_info *fs = rep->output_buffer;
+        struct smb2_file_all_info *fs;
         struct smb2_stat_64 *st = stat_data->st;
 
-        if (status != SMB2_STATUS_SUCCESS) {
-                stat_data->cb(smb2, -nterror_to_errno(status),
+        /* There is no reply when the context is destroyed (SHUTDOWN) */
+        if (status != SMB2_STATUS_SUCCESS || rep == NULL ||
+            rep->output_buffer == NULL) {
+                int err = nterror_to_errno(status);
+
+                stat_data->cb(smb2, err ? -err : -EIO,
                        NULL, stat_data->cb_data);
                 free(stat_data);
                 return;
         }
+        fs = rep->output_buffer;
 
         st->smb2_type = SMB2_TYPE_FILE;
         if (fs->basic.file_attributes & SMB2_FILE_ATTRIBUTE_DIRECTORY) {
@@ -2878,17 +2894,37 @@ struct notify_change_cb_data {
 
 static void
 notify_change_cb(struct smb2_context *smb2, int status,
-          void *command_data _U_, void *private_data)
+          void *command_data, void *private_data)
 {
         struct notify_change_cb_data *notify_change_data = private_data;
 
         struct smb2_change_notify_reply *rep = command_data;
         struct smb2_iovec vec;
-        struct smb2_file_notify_change_information *fnc = calloc(1, sizeof(struct smb2_file_notify_change_information));
+        struct smb2_file_notify_change_information *fnc = NULL;
+        int err = 0;
 
-        if (status) {
-                smb2_set_error(smb2, "notify_change_cb failed (%s) %s\n",
-                               strerror(-status), smb2_get_error(smb2));
+        /* There is no reply when the context is destroyed (SHUTDOWN) */
+        if (status != SMB2_STATUS_SUCCESS || rep == NULL) {
+                err = nterror_to_errno(status);
+                if (err == 0) {
+                        err = EIO;
+                }
+                smb2_set_nterror(smb2, status, "Notify change failed with (0x%08x) %s",
+                               status, nterror_to_str(status));
+        } else {
+                fnc = calloc(1, sizeof(struct smb2_file_notify_change_information));
+                if (fnc == NULL) {
+                        err = ENOMEM;
+                        smb2_set_error(smb2, "Failed to allocate change information");
+                }
+        }
+        if (err) {
+                if (notify_change_data->cb) {
+                        notify_change_data->cb(smb2, -err, NULL,
+                                               notify_change_data->cb_data);
+                }
+                free(notify_change_data);
+                return;
         }
 
         vec.buf = rep->output;
